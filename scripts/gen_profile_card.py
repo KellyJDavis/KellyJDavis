@@ -10,8 +10,9 @@ house style (`hilbert6.sty`):
 * centred, the landing page's picture of axiom 3 of algebraic quantum field theory (local
   commutativity) lifted from 1+1 to 2+1 dimensions: the causal diamonds B, B₁ and B₂ become double
   cones, and the dashed light rays of B₁ become the light cones of its two tips, cut off where they
-  leave B. The picture turns about the time axis of B, and every fill is translucent, so B₁ and B₂
-  are seen through one another as they pass in front of and behind each other;
+  leave B. The picture, with its axes, turns about the time axis of B, and every fill is
+  translucent, so B₁ and B₂ are seen through one another as they pass in front of and behind
+  each other;
 * near the bottom, centred, the website's caption of the picture, in Open Sans;
 * above and below, the teal rules of the articles' title block.
 
@@ -451,8 +452,7 @@ def shown_in_half(half: int) -> str:
 
 ROUND = 'fill="none" stroke-linecap="round" stroke-linejoin="round"'
 AXIS_LEN, HEAD_LEN, HEAD_HALF = 56.0, 10.0, 4.5
-AXIS_X_AZIMUTH = math.radians(-25)  # the axes are drawn still, x towards the front right
-AXIS_ELEVATION = math.radians(25)
+AXIS_FADE = 0.55  # opacity lost by the x or y axis when it points straight away from the viewer
 
 
 def arrow(o: Pt, d: Pt) -> tuple[str, str]:
@@ -543,28 +543,39 @@ class Card:
         return f"<g{hidden}>{shown_in_half(half)}" + "".join(g) + "</g>"
 
     def axes(self) -> str:
-        """t up, x and y in the plane t = 0, as on the website, below left of B."""
+        """The axes, below left of B, as on the website: t up, and x and y in the plane t = 0,
+        turning with the picture (x points from B₁ to B₂) and seen from the camera's elevation.
+
+        An axis that points away from the viewer lies along the t axis when it points straight
+        away, so it fades as it turns away, and its label moves off the t axis to the right."""
         th, ts = self.theme, self.ts
-        o = (self.o[0] - 1.22 * UNIT, self.o[1] + 0.84 * UNIT)
-        dirs = {"t": (0.0, -AXIS_LEN * math.cos(AXIS_ELEVATION))}
-        for name, a in (("x", AXIS_X_AZIMUTH), ("y", AXIS_X_AZIMUTH + math.pi / 2)):
-            dirs[name] = (AXIS_LEN * math.cos(a), -AXIS_LEN * math.sin(a) * math.sin(AXIS_ELEVATION))
-        shafts, heads, labels = [], [], []
         face, size = ts.times_italic, 17.0
-        for name, d in dirs.items():
-            s, h = arrow(o, d)
-            shafts.append(s)
-            heads.append(h)
-            n = math.hypot(*d)
-            gap = 9.0 if name == "t" else 10.0
-            lx, ly = o[0] + d[0] + gap * d[0] / n, o[1] + d[1] + gap * d[1] / n
-            if name == "t":
-                labels.append(ts.set(face, "t", size, lx + 5, ly + face.x_height * size, "start"))
-            else:
-                labels.append(ts.set(face, name, size, lx + 3, ly + face.x_height * size / 2, "middle"))
-        return (f'<path {ROUND} stroke="{th.muted}" stroke-width="1.5" d="{"".join(shafts)}"/>'
-                f'<path fill="{th.muted}" d="{"".join(heads)}"/>'
-                f'<g fill="{th.muted}">{"".join(labels)}</g>')
+        line, fill = f'{ROUND} stroke="{th.muted}" stroke-width="1.5"', f'fill="{th.muted}"'
+        o = (self.o[0] - 1.22 * UNIT, self.o[1] + 0.84 * UNIT)
+        t_len = AXIS_LEN * math.cos(ELEVATION)
+        shaft, head = arrow(o, (0.0, -t_len))
+        t_label = ts.set(face, "t", size, o[0] + 5, o[1] - t_len - 9 + face.x_height * size)
+        out = [f'<path {line} d="{shaft}"/><path {fill} d="{head}"/><g {fill}>{t_label}</g>']
+        for name, phase in (("x", 0.0), ("y", math.pi / 2)):
+            shafts, heads, moves, fades = [], [], [], []
+            for theta in self.thetas:
+                a = theta + phase
+                d = (AXIS_LEN * math.cos(a), -AXIS_LEN * math.sin(a) * math.sin(ELEVATION))
+                shaft, head = arrow(o, d)
+                shafts.append(shaft)
+                heads.append(head)
+                n = math.hypot(*d)
+                ux, uy = d[0] / n, d[1] / n
+                side = 9.0 * max(0.0, -uy) * (1.0 - abs(ux))
+                moves.append(f"{num(o[0] + d[0] + 10 * ux + side, 2)},{num(o[1] + d[1] + 10 * uy, 2)}")
+                fades.append(num(1 - AXIS_FADE * max(0.0, math.sin(a)), 3))
+            label = ts.set(face, name, size, 1.5, face.x_height * size / 2, "middle")
+            moving = len(self.thetas) > 1
+            out.append(f'<g opacity="{fades[0]}">{animate("opacity", fades) if moving else ""}'
+                       f'{self.path(line, shafts)}{self.path(fill, heads)}'
+                       f'<g {fill} transform="translate({moves[0].replace(",", " ")})">'
+                       f'{animate_transform("translate", moves, None) if moving else ""}{label}</g></g>')
+        return "".join(out)
 
     def diagram(self) -> str:
         th, cam, o = self.theme, self.cam, self.o
